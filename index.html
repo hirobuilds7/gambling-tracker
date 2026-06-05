@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1a1a2e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="収支管理">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <title>収支管理アプリ</title>
+  <script src="chart.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #333; }
+
+    /* ヘッダー */
+    header {
+      background: #1a1a2e; color: white;
+      padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      position: relative;
+    }
+    header .title { font-size: 20px; font-weight: bold; }
+    .header-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-header {
+      background: rgba(255,255,255,0.15); color: white;
+      border: 1px solid rgba(255,255,255,0.3);
+      padding: 6px 14px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .btn-header:hover { background: rgba(255,255,255,0.25); }
+    .user-info { font-size: 12px; color: rgba(255,255,255,0.7); white-space: nowrap; }
+    #login-screen {
+      position: fixed; inset: 0; background: #1a1a2e;
+      display: flex; align-items: center; justify-content: center; z-index: 1000;
+    }
+    .login-box { text-align: center; color: white; padding: 24px; }
+    .login-box .login-icon { font-size: 56px; margin-bottom: 16px; }
+    .login-box h1 { font-size: 22px; font-weight: bold; margin-bottom: 8px; }
+    .login-box p { font-size: 14px; color: rgba(255,255,255,0.6); margin-bottom: 32px; }
+    .btn-google {
+      background: white; color: #333; border: none;
+      padding: 14px 32px; border-radius: 8px; font-size: 16px;
+      cursor: pointer; font-weight: bold; width: 100%;
+    }
+    .btn-google:hover { background: #f0f0f0; }
+
+    /* カラーパネル */
+    .color-panel {
+      position: absolute; top: 56px; right: 16px;
+      background: white; border-radius: 12px; padding: 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2); z-index: 200; min-width: 220px;
+    }
+    .color-panel.hidden { display: none; }
+    .color-panel-title { font-size: 13px; color: #666; margin-bottom: 10px; }
+    .color-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .swatch {
+      width: 32px; height: 32px; border-radius: 50%;
+      border: 2px solid transparent; cursor: pointer; transition: transform 0.1s;
+    }
+    .swatch:hover { transform: scale(1.15); }
+    .swatch.selected { border-color: #1a1a2e; }
+    .color-custom { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #666; }
+    .color-custom input[type=color] { width: 32px; height: 32px; border: none; border-radius: 6px; cursor: pointer; padding: 0; }
+
+    /* コンテナ */
+    .container { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+
+    /* ボックス共通 */
+    .box {
+      background: white; border-radius: 12px; padding: 24px;
+      margin-bottom: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .box h2 { font-size: 16px; margin-bottom: 16px; color: #1a1a2e; }
+
+    /* サマリーカード */
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 16px; margin-bottom: 24px;
+    }
+    .card {
+      background: white; border-radius: 12px; padding: 20px;
+      text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .card .label { font-size: 13px; color: #888; margin-bottom: 8px; }
+    .card .value { font-size: 28px; font-weight: bold; }
+    .card .sub   { font-size: 11px; color: #aaa; margin-top: 4px; }
+
+    /* ハイライト */
+    .highlights { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    .highlight-card {
+      background: white; border-radius: 12px; padding: 18px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-left: 4px solid #ddd;
+    }
+    .highlight-card.best  { border-left-color: #2980b9; }
+    .highlight-card.worst { border-left-color: #e74c3c; }
+    .highlight-card .hl-label { font-size: 12px; color: #888; margin-bottom: 6px; }
+    .highlight-card .hl-amount { font-size: 24px; font-weight: bold; margin-bottom: 4px; }
+    .highlight-card .hl-detail { font-size: 12px; color: #666; }
+
+    /* 期間集計 */
+    .period-bar {
+      display: flex; align-items: center; gap: 8px;
+      flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .period-label { font-size: 13px; color: #666; white-space: nowrap; }
+    .period-btn {
+      padding: 5px 14px; border-radius: 20px;
+      border: 1px solid #ddd; background: white;
+      font-size: 13px; cursor: pointer; color: #666;
+    }
+    .period-btn.active { background: #1a1a2e; color: white; border-color: #1a1a2e; }
+    .period-custom { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .period-custom input[type=date] {
+      padding: 5px 8px; border: 1px solid #ddd;
+      border-radius: 6px; font-size: 13px;
+    }
+    .period-custom button {
+      padding: 5px 12px; background: #1a1a2e; color: white;
+      border: none; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .period-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 12px; margin-top: 16px;
+    }
+    .pstat { background: #f8f9fa; border-radius: 8px; padding: 14px; text-align: center; }
+    .pstat .pl { font-size: 12px; color: #888; margin-bottom: 4px; }
+    .pstat .pv { font-size: 22px; font-weight: bold; }
+
+    /* カラー */
+    .positive { color: #2980b9; }
+    .negative { color: #e74c3c; }
+    .neutral  { color: #333; }
+
+    /* フォーム */
+    .form-row {
+      display: grid; grid-template-columns: 1fr 1fr 1fr 2fr;
+      gap: 12px; margin-bottom: 12px;
+    }
+    .form-row2 {
+      display: grid; grid-template-columns: 2fr 1fr 1fr;
+      gap: 12px; margin-bottom: 12px;
+    }
+    .form-row input, .form-row select,
+    .form-row2 input, .form-row2 select {
+      padding: 10px 12px; border: 1px solid #ddd;
+      border-radius: 8px; font-size: 14px; width: 100%;
+    }
+    .form-row input:focus, .form-row select:focus,
+    .form-row2 input:focus, .form-row2 select:focus {
+      outline: none; border-color: #1a1a2e;
+    }
+    .extra-row { display: none; margin-bottom: 12px; }
+    .btn-add {
+      background: #1a1a2e; color: white; border: none;
+      padding: 10px 24px; border-radius: 8px; font-size: 14px;
+      cursor: pointer; width: 100%;
+    }
+    .btn-add:hover { background: #16213e; }
+
+    /* グラフ */
+    .chart-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .chart-header h2 { font-size: 16px; color: #1a1a2e; }
+    .toggle-btns { display: flex; gap: 4px; }
+    .toggle-btn {
+      padding: 5px 14px; border-radius: 6px; border: 1px solid #ddd;
+      background: white; font-size: 13px; cursor: pointer; color: #666;
+    }
+    .toggle-btn.active { background: #1a1a2e; color: white; border-color: #1a1a2e; }
+
+    /* カレンダー */
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .cal-nav h3 { font-size: 15px; font-weight: bold; }
+    .cal-nav button {
+      background: none; border: 1px solid #ddd; border-radius: 6px;
+      padding: 4px 12px; cursor: pointer; font-size: 14px;
+    }
+    .cal-nav button:hover { background: #f0f0f0; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .cal-header {
+      text-align: center; font-size: 12px; font-weight: bold;
+      color: #888; padding: 4px;
+    }
+    .cal-header.sat { color: #2980b9; }
+    .cal-header.sun { color: #e74c3c; }
+    .cal-cell {
+      min-height: 70px; border-radius: 8px; padding: 4px 5px;
+      background: #f8f9fa; position: relative; cursor: pointer;
+      transition: filter 0.1s;
+    }
+    .cal-cell:hover { filter: brightness(0.93); }
+    .cal-cell.other-month { opacity: 0.3; }
+    .cal-cell.today { outline: 2px solid #1a1a2e; }
+    .cal-cell .cal-day { font-size: 11px; font-weight: bold; color: #555; }
+    .cal-cell .cal-cat  { font-size: 11px; display: flex; justify-content: space-between; margin-top: 2px; }
+    .cal-cell .cal-cat .cn { color: #888; }
+    .cal-cell .cal-total { font-size: 12px; font-weight: bold; margin-top: 3px; border-top: 1px solid rgba(0,0,0,0.08); padding-top: 2px; text-align: right; }
+    .cal-cell.win-1  { background: #dbeafe; }
+    .cal-cell.win-2  { background: #bfdbfe; }
+    .cal-cell.win-3  { background: #93c5fd; }
+    .cal-cell.lose-1 { background: #fee2e2; }
+    .cal-cell.lose-2 { background: #fecaca; }
+    .cal-cell.lose-3 { background: #fca5a5; }
+
+    /* ランキング */
+    .ranking-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 5px 16px; border-radius: 20px; border: 1px solid #ddd;
+      background: white; font-size: 13px; cursor: pointer; color: #666;
+    }
+    .tab-btn.active { background: #1a1a2e; color: white; border-color: #1a1a2e; }
+
+    /* 履歴 */
+    .history-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .history-header h2 { font-size: 16px; color: #1a1a2e; }
+    .btn-csv {
+      background: #27ae60; color: white; border: none;
+      padding: 7px 16px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .btn-csv:hover { background: #229954; }
+    .filter-row { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .filter-row select { padding: 8px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    th { text-align: left; padding: 10px 12px; background: #f8f9fa; color: #666; font-weight: 600; border-bottom: 2px solid #eee; }
+    td { padding: 10px 12px; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
+    tr:hover td { background: #fafafa; }
+
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    .badge-pachinko { background: #fde8e8; color: #c0392b; }
+    .badge-slot     { background: #fef3cd; color: #d68910; }
+    .badge-keiba    { background: #d5f5e3; color: #1e8449; }
+    .badge-keirin   { background: #d6eaf8; color: #1a5276; }
+    .badge-kyotei   { background: #e8daef; color: #6c3483; }
+    .badge-other    { background: #eaeaea; color: #555; }
+
+    .sub-text { font-size: 12px; color: #888; margin-top: 2px; }
+    .amount-win  { color: #2980b9; font-weight: bold; }
+    .amount-lose { color: #e74c3c; font-weight: bold; }
+
+    .btn-delete {
+      background: #fee2e2; border: none; color: #e74c3c;
+      cursor: pointer; font-size: 13px; padding: 4px 10px;
+      border-radius: 6px; font-weight: bold;
+    }
+    .btn-delete:hover { background: #e74c3c; color: white; }
+
+    .btn-edit {
+      background: #e8f4fd; border: none; color: #2980b9;
+      cursor: pointer; font-size: 13px; padding: 4px 10px;
+      border-radius: 6px; font-weight: bold; margin-right: 4px;
+    }
+    .btn-edit:hover { background: #2980b9; color: white; }
+
+    .empty-msg { text-align: center; color: #aaa; padding: 40px; }
+
+    /* 編集モーダル */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.5); z-index: 300;
+      align-items: center; justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: white; border-radius: 16px; padding: 28px;
+      width: 90%; max-width: 560px; max-height: 90vh; overflow-y: auto;
+    }
+    .modal h3 { font-size: 18px; margin-bottom: 20px; color: #1a1a2e; }
+    .modal-btns { display: flex; gap: 10px; margin-top: 16px; }
+    .btn-save {
+      flex: 1; background: #1a1a2e; color: white; border: none;
+      padding: 10px; border-radius: 8px; font-size: 14px; cursor: pointer;
+    }
+    .btn-save:hover { background: #16213e; }
+    .btn-cancel {
+      flex: 1; background: #f0f0f0; color: #555; border: none;
+      padding: 10px; border-radius: 8px; font-size: 14px; cursor: pointer;
+    }
+    .btn-cancel:hover { background: #e0e0e0; }
+
+    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .charts-row { display: flex; gap: 24px; margin-bottom: 24px; align-items: flex-start; flex-wrap: wrap; }
+
+    @media (max-width: 600px) {
+      /* ヘッダー */
+      header { padding: 10px 12px; flex-wrap: wrap; gap: 6px; }
+      header .title { font-size: 16px; }
+      .btn-header { padding: 5px 10px; font-size: 12px; }
+      .color-panel { right: 8px; min-width: 200px; }
+
+      /* コンテナ */
+      .container { margin: 12px auto; padding: 0 10px; }
+      .box { padding: 16px; margin-bottom: 16px; }
+      .box h2 { font-size: 15px; }
+
+      /* サマリーカード */
+      .summary { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
+      .card { padding: 14px 10px; }
+      .card .value { font-size: 20px; }
+      .card .label { font-size: 12px; }
+
+      /* ハイライト */
+      .highlights { grid-template-columns: 1fr; gap: 10px; margin-bottom: 16px; }
+      .highlight-card .hl-amount { font-size: 20px; }
+
+      /* 期間集計 */
+      .period-bar { gap: 6px; }
+      .period-btn { padding: 4px 10px; font-size: 12px; }
+      .period-label { font-size: 12px; }
+      .period-custom { flex-wrap: wrap; gap: 4px; font-size: 12px; }
+      .period-custom input[type=date] { font-size: 12px; padding: 4px 6px; }
+      .period-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .pstat { padding: 10px 6px; }
+      .pstat .pv { font-size: 16px; }
+      .pstat .pl { font-size: 11px; }
+
+      /* カレンダー */
+      .cal-cell { min-height: unset; height: 62px; padding: 2px 3px; overflow: hidden; }
+      .cal-cell .cal-day { font-size: 10px; }
+      .cal-cell .cal-cat { font-size: 9px; }
+      .cal-cell .cal-total { font-size: 9px; }
+      .cal-header { font-size: 11px; }
+      .cal-nav h3 { font-size: 14px; }
+      .cal-nav button { padding: 3px 8px; font-size: 13px; }
+
+      /* 種別・ランキング */
+      .charts-row { gap: 16px; }
+      .charts-row .box { min-width: unset !important; width: 100%; }
+      .tab-btn { padding: 4px 10px; font-size: 12px; }
+
+      /* グラフ */
+      .chart-header h2 { font-size: 14px; }
+      .toggle-btn { padding: 4px 10px; font-size: 12px; }
+
+      /* テーブル */
+      table { font-size: 13px; }
+      th, td { padding: 8px 6px; }
+
+      /* モーダル */
+      .modal { padding: 18px; border-radius: 12px; }
+      .modal h3 { font-size: 16px; margin-bottom: 14px; }
+      .form-row { grid-template-columns: 1fr 1fr; }
+      .form-row2 { grid-template-columns: 1fr; }
+      .modal-btns { flex-direction: column; }
+
+      /* 記録一覧 */
+      .history-header h2 { font-size: 15px; }
+      .btn-csv { font-size: 12px; padding: 6px 12px; }
+      .filter-row select { font-size: 13px; padding: 6px 10px; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-icon">🎰</div>
+    <h1>収支管理アプリ</h1>
+    <p>Googleアカウントでログインしてください</p>
+    <button class="btn-google" onclick="loginWithGoogle()">Googleでログイン</button>
+  </div>
+</div>
+
+<header>
+  <span class="title">🎰 収支管理アプリ</span>
+  <div class="header-btns">
+    <span id="user-name" class="user-info"></span>
+    <button class="btn-header" onclick="toggleColorPanel()">🎨 背景色</button>
+    <button class="btn-header" onclick="exportJSON()">バックアップ</button>
+    <label class="btn-header" style="cursor:pointer;">復元<input type="file" accept=".json" onchange="importJSON(event)" style="display:none;"></label>
+    <button class="btn-header" onclick="logout()">ログアウト</button>
+  </div>
+  <div class="color-panel hidden" id="color-panel">
+    <div class="color-panel-title">背景色を選択</div>
+    <div class="color-swatches" id="color-swatches"></div>
+    <div class="color-custom">
+      <input type="color" id="custom-color" oninput="applyColor(this.value, null)">
+      <span>カスタムカラー</span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- サマリー（5枚） -->
+  <div class="summary">
+    <div class="card"><div class="label">累計収支</div><div class="value" id="total-balance">+0円</div></div>
+    <div class="card"><div class="label">今月の収支</div><div class="value" id="month-balance">+0円</div></div>
+    <div class="card"><div class="label">勝率</div><div class="value neutral" id="win-rate">-%</div><div class="sub" id="win-count"></div></div>
+    <div class="card"><div class="label">平均収支/回</div><div class="value" id="avg-amount">+0円</div></div>
+    <div class="card"><div class="label">記録件数</div><div class="value neutral" id="total-count">0件</div></div>
+  </div>
+
+  <!-- ハイライト -->
+  <div class="highlights" id="highlights-row" style="display:none;">
+    <div class="highlight-card best">
+      <div class="hl-label">🏆 最高勝利</div>
+      <div class="hl-amount positive" id="hl-best-amount"></div>
+      <div class="hl-detail" id="hl-best-detail"></div>
+    </div>
+    <div class="highlight-card worst">
+      <div class="hl-label">💸 最大負け</div>
+      <div class="hl-amount negative" id="hl-worst-amount"></div>
+      <div class="hl-detail" id="hl-worst-detail"></div>
+    </div>
+  </div>
+
+  <!-- 期間集計 -->
+  <div class="box">
+    <h2>📅 期間別集計</h2>
+    <div class="period-bar">
+      <span class="period-label">期間：</span>
+      <button class="period-btn active" onclick="setPeriod('all')">全期間</button>
+      <button class="period-btn" onclick="setPeriod('this-month')">今月</button>
+      <button class="period-btn" onclick="setPeriod('last-month')">先月</button>
+      <button class="period-btn" onclick="setPeriod('3months')">過去3ヶ月</button>
+      <div class="period-custom">
+        <input type="date" id="period-from">〜<input type="date" id="period-to">
+        <button onclick="applyCustomPeriod()">適用</button>
+      </div>
+    </div>
+    <div class="period-stats">
+      <div class="pstat"><div class="pl">期間内収支</div><div class="pv" id="p-total">+0円</div></div>
+      <div class="pstat"><div class="pl">期間内勝率</div><div class="pv neutral" id="p-winrate">-%</div></div>
+      <div class="pstat"><div class="pl">期間内平均/回</div><div class="pv" id="p-avg">+0円</div></div>
+    </div>
+  </div>
+
+  <!-- datalist（カレンダーモーダルのサジェスト用） -->
+  <datalist id="machine-suggestions"></datalist>
+  <datalist id="store-suggestions"></datalist>
+  <datalist id="store2-suggestions"></datalist>
+
+  <!-- カレンダー -->
+  <div class="box">
+    <div class="cal-nav">
+      <button onclick="moveCalendar(-1)">&#8249; 前月</button>
+      <h3 id="cal-title"></h3>
+      <button onclick="moveCalendar(1)">次月 &#8250;</button>
+    </div>
+    <div class="cal-grid" id="cal-grid"></div>
+  </div>
+
+  <!-- 種別収支 ＋ 機種別ランキング（横並び） -->
+  <div class="charts-row">
+
+    <!-- 種別収支 -->
+    <div class="box" style="flex:1;min-width:300px;margin-bottom:0;">
+      <h2>📊 種別収支</h2>
+      <div class="ranking-tabs" id="cat-tabs" style="flex-wrap:wrap;">
+        <button class="tab-btn active" onclick="switchCatTab('all')">全体</button>
+        <button class="tab-btn" onclick="switchCatTab('pachinko')">パチンコ</button>
+        <button class="tab-btn" onclick="switchCatTab('slot')">スロット</button>
+        <button class="tab-btn" onclick="switchCatTab('keiba')">競馬</button>
+        <button class="tab-btn" onclick="switchCatTab('keirin')">競輪</button>
+        <button class="tab-btn" onclick="switchCatTab('kyotei')">競艇</button>
+      </div>
+      <div id="cat-inner" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+        <div style="position:relative;width:180px;height:180px;flex-shrink:0;">
+          <canvas id="cat-chart"></canvas>
+          <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;">
+            <div style="font-size:13px;color:#888;" id="cat-center-label">合計</div>
+            <div id="cat-total" style="font-size:18px;font-weight:bold;"></div>
+          </div>
+        </div>
+        <div id="cat-legend" style="flex:1;min-width:120px;display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div id="cat-empty" class="empty-msg" style="display:none;">記録がありません</div>
+    </div>
+
+    <!-- 機種別ランキング -->
+    <div class="box" style="flex:1;min-width:300px;margin-bottom:0;">
+      <h2>🏆 機種別収支ランキング</h2>
+      <div class="ranking-tabs">
+        <button class="tab-btn active" onclick="switchRankTab('pachinko')">パチンコ</button>
+        <button class="tab-btn" onclick="switchRankTab('slot')">スロット</button>
+      </div>
+      <div id="ranking-list">
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <div style="position:relative;width:180px;height:180px;flex-shrink:0;">
+            <canvas id="ranking-chart"></canvas>
+            <div id="ranking-center" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;">
+              <div style="font-size:13px;color:#888;">合計</div>
+              <div id="ranking-total" style="font-size:18px;font-weight:bold;"></div>
+            </div>
+          </div>
+          <div id="ranking-legend" style="flex:1;min-width:120px;display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+        <div id="ranking-empty" class="empty-msg" style="display:none;">記録がありません</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- グラフ -->
+  <div class="box">
+    <div class="chart-header">
+      <h2 id="chart-title">📈 収支推移（直近30件）</h2>
+      <div class="toggle-btns">
+        <button class="toggle-btn active" onclick="switchChart('trend')">累計推移</button>
+        <button class="toggle-btn" onclick="switchChart('monthly')">月別収支</button>
+      </div>
+    </div>
+    <canvas id="chart" height="100"></canvas>
+  </div>
+
+  <!-- 履歴 -->
+  <div class="box">
+    <div class="history-header">
+      <h2>📋 記録一覧</h2>
+      <button class="btn-csv" onclick="exportCSV()">CSVエクスポート</button>
+    </div>
+    <div class="filter-row">
+      <select id="filter-category" onchange="renderTable()">
+        <option value="all">すべての種別</option>
+        <option value="pachinko">パチンコ</option>
+        <option value="slot">スロット</option>
+        <option value="keiba">競馬</option>
+        <option value="keirin">競輪</option>
+        <option value="kyotei">競艇</option>
+        <option value="other">その他</option>
+      </select>
+      <select id="filter-month" onchange="renderTable()">
+        <option value="all">すべての月</option>
+      </select>
+    </div>
+    <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>日付</th><th>種別 / 機種</th><th>金額</th>
+          <th>回転/G数</th><th>店舗</th><th>メモ</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="record-body"></tbody>
+    </table>
+    </div>
+    <div id="empty-msg" class="empty-msg" style="display:none;">まだ記録がありません</div>
+  </div>
+
+</div>
+
+<!-- 編集モーダル -->
+<div class="modal-overlay" id="edit-modal" onclick="onModalOverlayClick(event)">
+  <div class="modal">
+    <h3>✏️ 記録を編集</h3>
+    <div class="form-row">
+      <input type="date" id="edit-date">
+      <select id="edit-category" onchange="onCategoryChange('edit')">
+        <option value="pachinko">パチンコ</option>
+        <option value="slot">スロット</option>
+        <option value="keiba">競馬</option>
+        <option value="keirin">競輪</option>
+        <option value="kyotei">競艇</option>
+        <option value="other">その他</option>
+      </select>
+      <input type="number" id="edit-amount" placeholder="金額">
+      <input type="text"   id="edit-memo"   placeholder="メモ（任意）">
+    </div>
+    <div class="extra-row" id="edit-machine-row">
+      <div class="form-row2">
+        <input type="text"   id="edit-machine" placeholder="機種名">
+        <input type="number" id="edit-spins"   placeholder="回転数 / G数">
+        <input type="text"   id="edit-store"   placeholder="店舗名">
+      </div>
+    </div>
+    <div class="extra-row" id="edit-store-row">
+      <div class="form-row">
+        <input type="text" id="edit-store2" placeholder="場名・競馬場" style="grid-column:span 4">
+      </div>
+    </div>
+    <div style="display:flex;gap:12px;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:14px;">
+        <input type="radio" name="edit-type" value="win"> プラス（勝ち）
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:14px;">
+        <input type="radio" name="edit-type" value="lose"> マイナス（負け）
+      </label>
+    </div>
+    <div class="modal-btns">
+      <button class="btn-save"   onclick="saveEdit()">保存</button>
+      <button class="btn-cancel" onclick="closeEdit()">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<!-- カレンダー日付詳細モーダル -->
+<div class="modal-overlay" id="cal-day-modal" onclick="onCalDayOverlayClick(event)">
+  <div class="modal">
+    <h3 id="cal-day-title"></h3>
+    <div id="cal-day-records" style="margin-bottom:16px;display:flex;flex-direction:column;gap:8px;"></div>
+    <div class="modal-btns">
+      <button class="btn-save" onclick="openCalAddFromDay()">+ この日に記録を追加</button>
+      <button class="btn-cancel" onclick="closeCalDay()">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- カレンダー入力モーダル -->
+<div class="modal-overlay" id="cal-add-modal" onclick="onCalModalOverlayClick(event)">
+  <div class="modal">
+    <h3>📅 収支を記録する</h3>
+    <div style="font-size:13px;color:#888;margin-bottom:14px;" id="cal-add-date-label"></div>
+    <div class="form-row">
+      <input type="date" id="cal-date" style="display:none;">
+      <select id="cal-category" onchange="onCalCategoryChange()" style="grid-column:span 2;">
+        <option value="pachinko">パチンコ</option>
+        <option value="slot">スロット</option>
+        <option value="keiba">競馬</option>
+        <option value="keirin">競輪</option>
+        <option value="kyotei">競艇</option>
+        <option value="other">その他</option>
+      </select>
+      <input type="number" id="cal-amount" placeholder="金額（例: 5000）" style="grid-column:span 2;">
+    </div>
+    <div class="form-row" style="grid-template-columns:1fr;">
+      <input type="text" id="cal-memo" placeholder="メモ（任意）">
+    </div>
+    <div class="extra-row" id="cal-machine-row">
+      <div class="form-row2">
+        <input type="text"   id="cal-machine" placeholder="機種名（任意）" list="machine-suggestions">
+        <input type="number" id="cal-spins"   placeholder="回転数 / G数（任意）">
+        <input type="text"   id="cal-store"   placeholder="店舗名（任意）" list="store-suggestions">
+      </div>
+    </div>
+    <div class="extra-row" id="cal-store-row">
+      <div class="form-row">
+        <input type="text" id="cal-store2" placeholder="場名・競馬場（任意）" list="store2-suggestions" style="grid-column:span 4">
+      </div>
+    </div>
+    <div style="display:flex;gap:12px;margin-bottom:0;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:14px;">
+        <input type="radio" name="cal-type" value="win" checked> プラス（勝ち）
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:14px;">
+        <input type="radio" name="cal-type" value="lose"> マイナス（負け）
+      </label>
+    </div>
+    <div class="modal-btns">
+      <button class="btn-save"   onclick="submitCalAdd()">記録する</button>
+      <button class="btn-cancel" onclick="closeCalAdd()">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const CATEGORY_LABEL = { pachinko:'パチンコ', slot:'スロット', keiba:'競馬', keirin:'競輪', kyotei:'競艇', other:'その他' };
+  const CATEGORY_SHORT = { pachinko:'パチ', slot:'スロ', keiba:'競馬', keirin:'競輪', kyotei:'競艇', other:'他' };
+  const PRESETS = [
+    {color:'#f0f2f5',label:'デフォルト'},{color:'#ffffff',label:'ホワイト'},
+    {color:'#1a1a2e',label:'ダーク'},{color:'#e8f5e9',label:'グリーン'},
+    {color:'#e3f2fd',label:'ブルー'},{color:'#f3e5f5',label:'パープル'},
+    {color:'#fff8e1',label:'イエロー'},{color:'#fce4ec',label:'ピンク'},
+  ];
+  const PALETTE = ['#2980b9','#e74c3c','#27ae60','#f39c12','#8e44ad','#16a085','#d35400','#2c3e50','#c0392b','#1abc9c'];
+
+  // Firebase初期化
+  const firebaseConfig = {
+    apiKey: "AIzaSyDz9-z8EUCD-FQabolyDP7wEcfKNkRrD1c",
+    authDomain: "shuushi-kanri-e603b.firebaseapp.com",
+    projectId: "shuushi-kanri-e603b",
+    storageBucket: "shuushi-kanri-e603b.firebasestorage.app",
+    messagingSenderId: "189362159167",
+    appId: "1:189362159167:web:e478ed7e4d137332b8028a"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db   = firebase.firestore();
+  let currentUser = null;
+
+  let records = [];
+  let chart     = null;
+  let rankChart = null;
+  let chartMode = 'trend';
+  let rankTab   = 'pachinko';
+  let editingId = null;
+  let periodMode = 'all';
+
+  const now = new Date();
+  let calYear  = now.getFullYear();
+  let calMonth = now.getMonth();
+
+  // ---- 背景色 ----
+  (function initColor() {
+    const saved = localStorage.getItem('bg-color') || '#f0f2f5';
+    document.body.style.background = saved;
+    const sc = document.getElementById('color-swatches');
+    PRESETS.forEach(p => {
+      const d = document.createElement('div');
+      d.className = 'swatch' + (p.color === saved ? ' selected' : '');
+      d.style.background = p.color;
+      if (p.color === '#ffffff') d.style.border = '2px solid #ddd';
+      d.title = p.label;
+      d.onclick = () => applyColor(p.color, d);
+      sc.appendChild(d);
+    });
+    document.getElementById('custom-color').value = saved;
+  })();
+
+  function applyColor(color, el) {
+    document.body.style.background = color;
+    localStorage.setItem('bg-color', color);
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
+    if (el) el.classList.add('selected');
+    document.getElementById('custom-color').value = color;
+  }
+
+  function toggleColorPanel() {
+    document.getElementById('color-panel').classList.toggle('hidden');
+  }
+  document.addEventListener('click', e => {
+    const panel = document.getElementById('color-panel');
+    if (!panel.classList.contains('hidden') && !panel.contains(e.target) && !e.target.closest('.btn-header'))
+      panel.classList.add('hidden');
+  });
+
+  // ---- カテゴリ変更（編集モーダル用） ----
+  function onCategoryChange(prefix) {
+    const cat = document.getElementById(prefix + '-category').value;
+    const isMachine = cat === 'pachinko' || cat === 'slot';
+    const isRace    = cat === 'keiba' || cat === 'keirin' || cat === 'kyotei';
+    document.getElementById(prefix + '-machine-row').style.display = isMachine ? 'block' : 'none';
+    document.getElementById(prefix + '-store-row').style.display   = isRace    ? 'block' : 'none';
+  }
+
+  function updateMachineSuggestions(cat) {
+    const names = [...new Set(records.filter(r => r.category === cat && r.machine).map(r => r.machine))];
+    document.getElementById('machine-suggestions').innerHTML = names.map(n => `<option value="${n}">`).join('');
+  }
+  function updateStoreSuggestions() {
+    const stores = [...new Set(records.filter(r => r.store).map(r => r.store))];
+    document.getElementById('store-suggestions').innerHTML = stores.map(s => `<option value="${s}">`).join('');
+  }
+  function updateStore2Suggestions(cat) {
+    const stores = [...new Set(records.filter(r => r.category === cat && r.store).map(r => r.store))];
+    document.getElementById('store2-suggestions').innerHTML = stores.map(s => `<option value="${s}">`).join('');
+  }
+
+  // ---- 保存 ----
+  function save() {
+    localStorage.setItem('gambling-records', JSON.stringify(records));
+    saveToFirestore();
+  }
+
+  // ---- 削除 ----
+  function deleteRecord(id) {
+    if (!confirm('この記録を削除しますか？')) return;
+    records = records.filter(r => r.id !== id);
+    save(); updateAll();
+  }
+
+  // ---- 編集 ----
+  function openEdit(id) {
+    const r = records.find(r => r.id === id);
+    editingId = id;
+    document.getElementById('edit-date').value     = r.date;
+    document.getElementById('edit-category').value = r.category;
+    document.getElementById('edit-amount').value   = Math.abs(r.amount);
+    document.getElementById('edit-memo').value     = r.memo || '';
+    document.getElementById('edit-machine').value  = r.machine || '';
+    document.getElementById('edit-spins').value    = r.spins != null ? r.spins : '';
+    document.getElementById('edit-store').value    = r.store || '';
+    document.getElementById('edit-store2').value   = r.store || '';
+    document.querySelector(`input[name="edit-type"][value="${r.amount >= 0 ? 'win' : 'lose'}"]`).checked = true;
+
+    const isMachine = r.category === 'pachinko' || r.category === 'slot';
+    const isRace    = r.category === 'keiba' || r.category === 'keirin' || r.category === 'kyotei';
+    document.getElementById('edit-machine-row').style.display = isMachine ? 'block' : 'none';
+    document.getElementById('edit-store-row').style.display   = isRace    ? 'block' : 'none';
+
+    document.getElementById('edit-modal').classList.add('open');
+  }
+
+  function saveEdit() {
+    const date     = document.getElementById('edit-date').value;
+    const category = document.getElementById('edit-category').value;
+    const amount   = parseInt(document.getElementById('edit-amount').value);
+    const memo     = document.getElementById('edit-memo').value.trim();
+    const type     = document.querySelector('input[name="edit-type"]:checked').value;
+    const isMachine = category === 'pachinko' || category === 'slot';
+    const isRace    = category === 'keiba' || category === 'keirin' || category === 'kyotei';
+
+    if (!date)            { alert('日付を入力してください'); return; }
+    if (!amount || amount <= 0) { alert('正しい金額を入力してください'); return; }
+
+    const spinsRaw = document.getElementById('edit-spins').value;
+    const idx = records.findIndex(r => r.id === editingId);
+    records[idx] = {
+      id: editingId, date, category,
+      amount: type === 'win' ? amount : -amount,
+      memo,
+      machine: isMachine ? document.getElementById('edit-machine').value.trim() : '',
+      spins:   isMachine && spinsRaw ? parseInt(spinsRaw) : null,
+      store:   isMachine ? document.getElementById('edit-store').value.trim()
+                         : isRace ? document.getElementById('edit-store2').value.trim() : '',
+    };
+    records.sort((a, b) => a.date.localeCompare(b.date));
+    save(); closeEdit(); updateAll();
+  }
+
+  function closeEdit() {
+    editingId = null;
+    document.getElementById('edit-modal').classList.remove('open');
+  }
+
+  function onModalOverlayClick(e) {
+    if (e.target === document.getElementById('edit-modal')) closeEdit();
+  }
+
+  // ---- 全体更新 ----
+  function updateAll() {
+    updateSummary(); renderHighlights(); updatePeriodStats();
+    renderTable(); renderChart(); updateMonthFilter();
+    renderCategoryStats(); renderRanking(); renderCalendar();
+  }
+
+  // ---- サマリー ----
+  function updateSummary() {
+    const total = records.reduce((s, r) => s + r.amount, 0);
+    const ym    = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    const monthTotal = records.filter(r => r.date.startsWith(ym)).reduce((s, r) => s + r.amount, 0);
+    const wins  = records.filter(r => r.amount > 0).length;
+    const wr    = records.length > 0 ? Math.round(wins / records.length * 100) : null;
+    const avg   = records.length > 0 ? Math.round(total / records.length) : 0;
+
+    setText('total-balance', formatAmount(total), colorClass(total));
+    setText('month-balance', formatAmount(monthTotal), colorClass(monthTotal));
+    document.getElementById('win-rate').textContent  = wr !== null ? wr + '%' : '-%';
+    document.getElementById('win-count').textContent = records.length > 0 ? `${wins}勝 ${records.length - wins}敗` : '';
+    setText('avg-amount', formatAmount(avg), colorClass(avg));
+    document.getElementById('total-count').textContent = records.length + '件';
+  }
+
+  function setText(id, text, cls) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = 'value ' + (cls || '');
+  }
+
+  // ---- ハイライト ----
+  function renderHighlights() {
+    if (records.length === 0) { document.getElementById('highlights-row').style.display = 'none'; return; }
+    document.getElementById('highlights-row').style.display = 'grid';
+    const sorted = [...records].sort((a, b) => b.amount - a.amount);
+    const best  = sorted[0];
+    const worst = sorted[sorted.length - 1];
+    document.getElementById('hl-best-amount').textContent  = formatAmount(best.amount);
+    document.getElementById('hl-best-detail').textContent  = `${best.date}${best.machine ? ' / ' + best.machine : ''}`;
+    document.getElementById('hl-worst-amount').textContent = formatAmount(worst.amount);
+    document.getElementById('hl-worst-detail').textContent = `${worst.date}${worst.machine ? ' / ' + worst.machine : ''}`;
+  }
+
+  // ---- 期間集計 ----
+  function setPeriod(mode) {
+    periodMode = mode;
+    document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+    event.target.classList.add('active');
+    updatePeriodStats();
+  }
+
+  function applyCustomPeriod() {
+    periodMode = 'custom';
+    document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+    updatePeriodStats();
+  }
+
+  function getPeriodRecords() {
+    const n = new Date();
+    if (periodMode === 'all') return records;
+    if (periodMode === 'this-month') {
+      const ym = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`;
+      return records.filter(r => r.date.startsWith(ym));
+    }
+    if (periodMode === 'last-month') {
+      const d = new Date(n.getFullYear(), n.getMonth() - 1, 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+      return records.filter(r => r.date.startsWith(ym));
+    }
+    if (periodMode === '3months') {
+      const d = new Date(n.getFullYear(), n.getMonth() - 2, 1);
+      const from = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;
+      return records.filter(r => r.date >= from);
+    }
+    if (periodMode === 'custom') {
+      const from = document.getElementById('period-from').value;
+      const to   = document.getElementById('period-to').value;
+      return records.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+    }
+    return records;
+  }
+
+  function updatePeriodStats() {
+    const pr   = getPeriodRecords();
+    const tot  = pr.reduce((s, r) => s + r.amount, 0);
+    const wins = pr.filter(r => r.amount > 0).length;
+    const wr   = pr.length > 0 ? Math.round(wins / pr.length * 100) : null;
+    const avg  = pr.length > 0 ? Math.round(tot / pr.length) : 0;
+
+    const ptEl = document.getElementById('p-total');
+    ptEl.textContent = pr.length > 0 ? formatAmount(tot) : '-';
+    ptEl.className = 'pv ' + colorClass(tot);
+
+    const pwEl = document.getElementById('p-winrate');
+    pwEl.textContent = wr !== null ? wr + '%' : '-%';
+    pwEl.className = 'pv neutral';
+
+    const paEl = document.getElementById('p-avg');
+    paEl.textContent = pr.length > 0 ? formatAmount(avg) : '-';
+    paEl.className = 'pv ' + colorClass(avg);
+  }
+
+  // ---- 月フィルター ----
+  function updateMonthFilter() {
+    const months = [...new Set(records.map(r => r.date.slice(0,7)))].sort().reverse();
+    const sel = document.getElementById('filter-month');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="all">すべての月</option>';
+    months.forEach(m => {
+      const o = document.createElement('option');
+      o.value = m; o.textContent = m.replace('-','年') + '月'; o.selected = m === cur;
+      sel.appendChild(o);
+    });
+  }
+
+  // ---- テーブル ----
+  function renderTable() {
+    const catFilter   = document.getElementById('filter-category').value;
+    const monthFilter = document.getElementById('filter-month').value;
+    const filtered = records.filter(r => {
+      if (catFilter !== 'all' && r.category !== catFilter) return false;
+      if (monthFilter !== 'all' && !r.date.startsWith(monthFilter)) return false;
+      return true;
+    }).slice().reverse();
+
+    const tbody = document.getElementById('record-body');
+    const empty = document.getElementById('empty-msg');
+    if (filtered.length === 0) { tbody.innerHTML = ''; empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+
+    tbody.innerHTML = filtered.map(r => `
+      <tr>
+        <td>${r.date}</td>
+        <td>
+          <span class="badge badge-${r.category}">${CATEGORY_LABEL[r.category]}</span>
+          ${r.machine ? `<div class="sub-text">${r.machine}</div>` : ''}
+        </td>
+        <td class="${r.amount >= 0 ? 'amount-win' : 'amount-lose'}">${formatAmount(r.amount)}</td>
+        <td style="color:#666">${r.spins != null ? r.spins.toLocaleString() : '-'}</td>
+        <td style="color:#666">${r.store || '-'}</td>
+        <td style="color:#666">${r.memo  || '-'}</td>
+        <td style="white-space:nowrap">
+          <button class="btn-edit"   onclick="openEdit(${r.id})">編集</button>
+          <button class="btn-delete" onclick="deleteRecord(${r.id})">削除</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // ---- グラフ ----
+  function switchChart(mode) {
+    chartMode = mode;
+    document.querySelectorAll('.toggle-btn').forEach((b, i) => {
+      b.classList.toggle('active', (i===0 && mode==='trend') || (i===1 && mode==='monthly'));
+    });
+    renderChart();
+  }
+
+  function renderChart() {
+    if (chart) chart.destroy();
+    const ctx = document.getElementById('chart').getContext('2d');
+    chartMode === 'trend' ? renderTrendChart(ctx) : renderMonthlyChart(ctx);
+  }
+
+  function renderTrendChart(ctx) {
+    document.getElementById('chart-title').textContent = '📈 収支推移（直近30件）';
+    const data = records.slice(-30);
+    let cum = 0;
+    const labels = data.map(r => r.date.slice(5));
+    const values = data.map(r => { cum += r.amount; return cum; });
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels, datasets: [{ label:'累計収支', data: values,
+        borderColor:'#1a1a2e', backgroundColor:'rgba(26,26,46,0.08)',
+        tension:0.3, fill:true,
+        pointBackgroundColor: values.map(v => v >= 0 ? '#2980b9' : '#e74c3c'), pointRadius:5 }] },
+      options: { responsive:true, plugins:{legend:{display:false}},
+        scales:{y:{ticks:{callback: v => v.toLocaleString()+'円'}}} }
+    });
+  }
+
+  function renderMonthlyChart(ctx) {
+    document.getElementById('chart-title').textContent = '📊 月別収支';
+    const mm = {};
+    records.forEach(r => { const m = r.date.slice(0,7); mm[m] = (mm[m]||0) + r.amount; });
+    const months = Object.keys(mm).sort();
+    const values = months.map(m => mm[m]);
+    chart = new Chart(ctx, {
+      type: 'bar',
+      data: { labels: months.map(m => m.replace('-','年')+'月'),
+        datasets: [{ label:'月別収支', data: values,
+          backgroundColor: values.map(v => v>=0?'rgba(41,128,185,0.7)':'rgba(231,76,60,0.7)'),
+          borderRadius:6 }] },
+      options: { responsive:true, plugins:{legend:{display:false}},
+        scales:{y:{ticks:{callback: v => v.toLocaleString()+'円'}}} }
+    });
+  }
+
+  // ---- カレンダー ----
+  let calDayDate = '';
+
+  function openAddFromCalendar(dateStr) {
+    calDayDate = dateStr;
+    const dayRecords = records.filter(r => r.date === dateStr);
+    const [y, m, d] = dateStr.split('-');
+    document.getElementById('cal-day-title').textContent = `📅 ${y}年${parseInt(m)}月${parseInt(d)}日`;
+
+    const container = document.getElementById('cal-day-records');
+    if (dayRecords.length === 0) {
+      container.innerHTML = '<div style="color:#aaa;font-size:13px;text-align:center;padding:8px;">記録なし</div>';
+    } else {
+      container.innerHTML = dayRecords.map(r => `
+        <div style="display:flex;align-items:center;gap:8px;padding:10px;background:#f8f9fa;border-radius:8px;">
+          <span class="badge badge-${r.category}">${CATEGORY_LABEL[r.category]}</span>
+          ${r.machine ? `<span style="font-size:12px;color:#666;">${r.machine}</span>` : ''}
+          <span style="flex:1;font-weight:bold;${r.amount>=0?'color:#2980b9':'color:#e74c3c'}">${formatAmount(r.amount)}</span>
+          <button class="btn-edit"   onclick="calDayEdit(${r.id})">編集</button>
+          <button class="btn-delete" onclick="calDayDelete(${r.id})">削除</button>
+        </div>`).join('');
+    }
+    document.getElementById('cal-day-modal').classList.add('open');
+  }
+
+  function calDayEdit(id) {
+    closeCalDay();
+    openEdit(id);
+  }
+
+  function calDayDelete(id) {
+    if (!confirm('この記録を削除しますか？')) return;
+    records = records.filter(r => r.id !== id);
+    save();
+    updateAll();
+    openAddFromCalendar(calDayDate);
+  }
+
+  function openCalAddFromDay() {
+    closeCalDay();
+    const dateStr = calDayDate;
+    document.getElementById('cal-date').value = dateStr;
+    document.getElementById('cal-add-date-label').textContent = dateStr;
+    document.getElementById('cal-amount').value  = '';
+    document.getElementById('cal-memo').value    = '';
+    document.getElementById('cal-machine').value = '';
+    document.getElementById('cal-spins').value   = '';
+    document.getElementById('cal-store').value   = '';
+    document.getElementById('cal-store2').value  = '';
+    document.getElementById('cal-category').value = 'pachinko';
+    document.querySelector('input[name="cal-type"][value="win"]').checked = true;
+    document.getElementById('cal-machine-row').style.display = 'block';
+    document.getElementById('cal-store-row').style.display   = 'none';
+    document.getElementById('cal-add-modal').classList.add('open');
+    setTimeout(() => document.getElementById('cal-amount').focus(), 100);
+  }
+
+  function closeCalDay() {
+    document.getElementById('cal-day-modal').classList.remove('open');
+  }
+
+  function onCalDayOverlayClick(e) {
+    if (e.target === document.getElementById('cal-day-modal')) closeCalDay();
+  }
+
+  function onCalCategoryChange() {
+    const cat = document.getElementById('cal-category').value;
+    const isMachine = cat === 'pachinko' || cat === 'slot';
+    const isRace    = cat === 'keiba' || cat === 'keirin' || cat === 'kyotei';
+    document.getElementById('cal-machine-row').style.display = isMachine ? 'block' : 'none';
+    document.getElementById('cal-store-row').style.display   = isRace    ? 'block' : 'none';
+  }
+
+  function submitCalAdd() {
+    const date     = document.getElementById('cal-date').value;
+    const category = document.getElementById('cal-category').value;
+    const amount   = parseInt(document.getElementById('cal-amount').value);
+    const memo     = document.getElementById('cal-memo').value.trim();
+    const type     = document.querySelector('input[name="cal-type"]:checked').value;
+    const isMachine = category === 'pachinko' || category === 'slot';
+    const isRace    = category === 'keiba' || category === 'keirin' || category === 'kyotei';
+
+    if (!amount || amount <= 0) { alert('正しい金額を入力してください'); return; }
+
+    const spinsRaw = document.getElementById('cal-spins').value;
+    records.push({
+      id: Date.now(), date, category,
+      amount:  type === 'win' ? amount : -amount,
+      memo,
+      machine: isMachine ? document.getElementById('cal-machine').value.trim() : '',
+      spins:   isMachine && spinsRaw ? parseInt(spinsRaw) : null,
+      store:   isMachine ? document.getElementById('cal-store').value.trim()
+                         : isRace ? document.getElementById('cal-store2').value.trim() : '',
+    });
+    records.sort((a, b) => a.date.localeCompare(b.date));
+    save();
+    closeCalAdd();
+    updateAll();
+    openAddFromCalendar(date);
+  }
+
+  function closeCalAdd() {
+    document.getElementById('cal-add-modal').classList.remove('open');
+  }
+
+  function onCalModalOverlayClick(e) {
+    if (e.target === document.getElementById('cal-add-modal')) closeCalAdd();
+  }
+
+  function moveCalendar(delta) { calMonth += delta; if (calMonth > 11) { calMonth=0; calYear++; } if (calMonth < 0) { calMonth=11; calYear--; } renderCalendar(); }
+
+  function renderCalendar() {
+    document.getElementById('cal-title').textContent = `${calYear}年${calMonth+1}月`;
+    const grid = document.getElementById('cal-grid');
+    const headers = ['月','火','水','木','金','土','日'];
+    const satIdx = 5, sunIdx = 6;
+
+    // 月内の日別・種別集計
+    const ym = `${calYear}-${String(calMonth+1).padStart(2,'0')}`;
+    const dayMap = {}; // { 'dd': { total, cats: { category: amount } } }
+    records.filter(r => r.date.startsWith(ym)).forEach(r => {
+      const d = r.date.slice(8);
+      if (!dayMap[d]) dayMap[d] = { total: 0, cats: {} };
+      dayMap[d].total += r.amount;
+      dayMap[d].cats[r.category] = (dayMap[d].cats[r.category] || 0) + r.amount;
+    });
+
+    const maxAbs = Math.max(...Object.values(dayMap).map(d => Math.abs(d.total)), 1);
+
+    const first = new Date(calYear, calMonth, 1);
+    const last  = new Date(calYear, calMonth+1, 0);
+    let startDow = first.getDay();
+    startDow = startDow === 0 ? 6 : startDow - 1;
+
+    const todayStr = now.toISOString().split('T')[0];
+
+    let html = headers.map((h, i) => `<div class="cal-header${i===satIdx?' sat':i===sunIdx?' sun':''}">${h}</div>`).join('');
+
+    for (let i = 0; i < startDow; i++) html += `<div class="cal-cell other-month"></div>`;
+
+    for (let d = 1; d <= last.getDate(); d++) {
+      const ds      = String(d).padStart(2,'0');
+      const dateStr = `${ym}-${ds}`;
+      const data    = dayMap[ds];
+      const isToday = dateStr === todayStr;
+      let cls = 'cal-cell';
+      if (isToday) cls += ' today';
+      if (data) {
+        const level = Math.ceil(Math.abs(data.total) / maxAbs * 3);
+        cls += data.total > 0 ? ` win-${level}` : ` lose-${level}`;
+      }
+
+      let inner = `<div class="cal-day">${d}</div>`;
+      if (data) {
+        const catEntries = Object.entries(data.cats);
+        const isMobile = window.innerWidth <= 600;
+        catEntries.forEach(([cat, amt]) => {
+          inner += `<div class="cal-cat">
+            <span class="cn">${isMobile ? CATEGORY_SHORT[cat] : CATEGORY_LABEL[cat]}</span>
+            <span class="${amt>=0?'amount-win':'amount-lose'}">${amt>=0?'+':''}${amt.toLocaleString()}</span>
+          </div>`;
+        });
+        if (catEntries.length > 1) {
+          inner += `<div class="cal-total ${data.total>=0?'amount-win':'amount-lose'}">${formatAmount(data.total)}</div>`;
+        }
+      }
+
+      html += `<div class="${cls}" onclick="openAddFromCalendar('${dateStr}')">${inner}</div>`;
+    }
+
+    // 翌月の空白（7の倍数になるように）
+    const total = startDow + last.getDate();
+    const rem   = total % 7;
+    if (rem > 0) for (let i = 0; i < 7 - rem; i++) html += `<div class="cal-cell other-month"></div>`;
+
+    grid.innerHTML = html;
+  }
+
+  // ---- ランキング ----
+  let catChart = null;
+  let catTab   = 'all';
+
+  const CAT_COLORS = {pachinko:'#c0392b',slot:'#d68910',keiba:'#1e8449',keirin:'#1a5276',kyotei:'#6c3483',other:'#7f8c8d'};
+  const CAT_TAB_KEYS = ['all','pachinko','slot','keiba','keirin','kyotei'];
+
+  function switchCatTab(tab) {
+    catTab = tab;
+    document.querySelectorAll('#cat-tabs .tab-btn').forEach((b, i) => {
+      b.classList.toggle('active', CAT_TAB_KEYS[i] === tab);
+    });
+    renderCategoryStats();
+  }
+
+  function renderCategoryStats() {
+    const catEmpty = document.getElementById('cat-empty');
+    const catInner = document.getElementById('cat-inner');
+
+    let list;
+    if (catTab === 'all') {
+      // 全体：種別ごとの合計
+      const cm = {};
+      records.forEach(r => {
+        if (!cm[r.category]) cm[r.category] = {total:0,sessions:0,wins:0};
+        cm[r.category].total    += r.amount;
+        cm[r.category].sessions += 1;
+        if (r.amount > 0) cm[r.category].wins += 1;
+      });
+      const order = ['pachinko','slot','keiba','keirin','kyotei','other'];
+      list = order.filter(k => cm[k]).map(k => ({
+        name: CATEGORY_LABEL[k], color: CAT_COLORS[k], ...cm[k]
+      }));
+    } else {
+      // 種別ごと：その種別の合計のみ（内訳なし）
+      const r2 = records.filter(r => r.category === catTab);
+      if (!r2.length) { list = []; }
+      else {
+        const total    = r2.reduce((s,r) => s+r.amount, 0);
+        const sessions = r2.length;
+        const wins     = r2.filter(r => r.amount > 0).length;
+        list = [{ name: CATEGORY_LABEL[catTab], color: CAT_COLORS[catTab], total, sessions, wins }];
+      }
+    }
+
+    if (!list.length) {
+      catInner.style.display = 'none';
+      catEmpty.style.display = 'block';
+      if (catChart) { catChart.destroy(); catChart = null; }
+      return;
+    }
+    catInner.style.display = 'flex';
+    catEmpty.style.display = 'none';
+
+    // 円グラフ
+    if (catChart) catChart.destroy();
+    const ctx = document.getElementById('cat-chart').getContext('2d');
+    catChart = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: list.map(d => d.name),
+        datasets: [{
+          data: list.map(d => Math.abs(d.total)),
+          backgroundColor: list.map(d => d.color),
+          borderWidth: 2, borderColor: '#fff',
+        }]
+      },
+      options: {
+        cutout: '60%',
+        plugins: { legend:{display:false},
+          tooltip:{callbacks:{label: c => { const d=list[c.dataIndex]; return ` ${formatAmount(d.total)} (${d.sessions}回)`; }}}
+        }
+      }
+    });
+
+    const grand = list.reduce((s,d)=>s+d.total,0);
+    const tel = document.getElementById('cat-total');
+    tel.textContent = formatAmount(grand);
+    tel.style.color = grand >= 0 ? '#2980b9' : '#e74c3c';
+    document.getElementById('cat-center-label').textContent = catTab === 'all' ? '合計' : CATEGORY_LABEL[catTab];
+
+    document.getElementById('cat-legend').innerHTML = list.map(d => {
+      const wr = d.sessions > 0 ? Math.round(d.wins / d.sessions * 100) : null;
+      return `
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:12px;height:12px;border-radius:50%;background:${d.color};flex-shrink:0;"></div>
+          <div style="flex:1;font-size:14px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.name}</div>
+          ${wr !== null && catTab !== 'all' ? `<div style="font-size:12px;color:#888;white-space:nowrap;">${d.sessions}回 / 勝率${wr}%</div>` : ''}
+          <div style="font-size:14px;font-weight:bold;white-space:nowrap;${d.total>=0?'color:#2980b9':'color:#e74c3c'}">${formatAmount(d.total)}</div>
+        </div>`;
+    }).join('');
+  }
+
+  function switchRankTab(tab) {
+    rankTab = tab;
+    document.querySelectorAll('.tab-btn').forEach((b, i) => {
+      b.classList.toggle('active', (i===0&&tab==='pachinko')||(i===1&&tab==='slot'));
+    });
+    renderRanking();
+  }
+
+  function renderRanking() {
+    let list;
+    // 機種名でグループ（パチンコ・スロット）
+    const mm = {};
+    records.filter(r => r.category === rankTab && r.machine).forEach(r => {
+      if (!mm[r.machine]) mm[r.machine] = {total:0,sessions:0,wins:0};
+      mm[r.machine].total    += r.amount;
+      mm[r.machine].sessions += 1;
+      if (r.amount > 0) mm[r.machine].wins += 1;
+    });
+    list = Object.entries(mm).map(([name,d]) => ({name,...d})).sort((a,b)=>b.total-a.total);
+
+    const empty = document.getElementById('ranking-empty');
+    const inner = document.querySelector('#ranking-list > div');
+    if (list.length === 0) { inner.style.display='none'; empty.style.display='block'; if(rankChart){rankChart.destroy();rankChart=null;} return; }
+    inner.style.display='flex'; empty.style.display='none';
+
+    const colors   = list.map((_,i) => PALETTE[i%PALETTE.length]);
+    const absVals  = list.map(d => Math.abs(d.total));
+    if (rankChart) rankChart.destroy();
+    const ctx = document.getElementById('ranking-chart').getContext('2d');
+    rankChart = new Chart(ctx, {
+      type: 'doughnut',
+      data: { labels: list.map(d=>d.name), datasets:[{data:absVals, backgroundColor:colors, borderWidth:2, borderColor:'#fff'}] },
+      options: { cutout:'60%', plugins:{ legend:{display:false},
+        tooltip:{callbacks:{label: c => { const d=list[c.dataIndex]; return ` ${formatAmount(d.total)} (${d.sessions}回)`; }}} } }
+    });
+
+    const grand = list.reduce((s,d)=>s+d.total,0);
+    const tel = document.getElementById('ranking-total');
+    tel.textContent = formatAmount(grand);
+    tel.style.color = grand>=0?'#2980b9':'#e74c3c';
+
+    document.getElementById('ranking-legend').innerHTML = list.map((d,i) => {
+      const wr = Math.round(d.wins/d.sessions*100);
+      return `<div style="display:flex;align-items:center;gap:8px;">
+        <div style="width:12px;height:12px;border-radius:50%;background:${colors[i]};flex-shrink:0;"></div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:14px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.name}</div>
+          <div style="font-size:12px;color:#888;">${d.sessions}回 / 勝率${wr}%</div>
+        </div>
+        <div style="font-size:14px;font-weight:bold;${d.total>=0?'color:#2980b9':'color:#e74c3c'}">${formatAmount(d.total)}</div>
+      </div>`;
+    }).join('');
+  }
+
+  // ---- Firebase認証・Firestore ----
+  async function saveToFirestore() {
+    if (!currentUser) return;
+    try {
+      await db.collection('users').doc(currentUser.uid).set({ records });
+    } catch(e) { console.error('Firestore save error:', e); }
+  }
+
+  async function loadFromFirestore() {
+    const docRef = db.collection('users').doc(currentUser.uid);
+    const docSnap = await docRef.get();
+    const docData = docSnap.data();
+    if (docData && docData.records) {
+      records = docData.records;
+    } else {
+      const local = localStorage.getItem('gambling-records');
+      if (local) {
+        records = JSON.parse(local);
+        await saveToFirestore();
+      } else {
+        records = [];
+      }
+    }
+  }
+
+  async function loginWithGoogle() {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    try { await auth.signInWithPopup(provider); }
+    catch(e) { alert('ログインに失敗しました。もう一度お試しください。'); }
+  }
+
+  async function logout() {
+    if (!confirm('ログアウトしますか？')) return;
+    await auth.signOut();
+  }
+
+  auth.onAuthStateChanged(async (user) => {
+    if (user) {
+      currentUser = user;
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('user-name').textContent = user.displayName || user.email;
+      await loadFromFirestore();
+      setTimeout(() => updateAll(), 100);
+    } else {
+      currentUser = null;
+      records = [];
+      document.getElementById('login-screen').style.display = 'flex';
+      document.getElementById('user-name').textContent = '';
+    }
+  });
+
+  // ---- CSV / JSON ----
+  function exportCSV() {
+    if (!records.length) { alert('記録がありません'); return; }
+    const header = ['日付','種別','機種名','金額','回転数/G数','店舗','メモ'];
+    const rows = records.map(r => [r.date, CATEGORY_LABEL[r.category], r.machine||'', r.amount, r.spins!=null?r.spins:'', r.store||'', r.memo||'']);
+    const csv = [header,...rows].map(row => row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+    download('﻿'+csv, '収支記録.csv', 'text/csv');
+  }
+
+  function exportJSON() {
+    if (!records.length) { alert('記録がありません'); return; }
+    download(JSON.stringify(records,null,2), '収支バックアップ.json', 'application/json');
+  }
+
+  function importJSON(event) {
+    const file = event.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async e => {
+      try {
+        const data = JSON.parse(e.target.result);
+        if (!Array.isArray(data)) throw new Error();
+        if (!confirm(`${data.length}件のデータを読み込みます。現在のデータは上書きされます。よろしいですか？`)) return;
+        records = data;
+        localStorage.setItem('gambling-records', JSON.stringify(records));
+        await saveToFirestore();
+        updateAll();
+        alert('復元しました');
+      } catch(err) { alert('ファイルの形式が正しくありません: ' + err.message); }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  }
+
+  function download(content, filename, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content],{type}));
+    a.download = filename; a.click();
+  }
+
+  // ---- ユーティリティ ----
+  function formatAmount(n) { return (n>=0?'+':'') + n.toLocaleString() + '円'; }
+  function colorClass(n)   { return n>0?'positive':n<0?'negative':'neutral'; }
+
+  // サービスワーカー登録（PWA・オフライン対応）
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>
